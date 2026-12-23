@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rider Pay Link Admin</title>
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f2f2;color:#111;font:16px/1.5 system-ui,sans-serif}
+main{max-width:480px;margin:16px auto;padding:24px;background:#fff;border-radius:24px}
+input,button{width:100%;min-height:44px;margin-top:8px;padding:8px 12px;font:inherit;border:1px solid #ccc;border-radius:12px;background:#fff;color:#111}
+.go{background:#d11f2b;border-color:#d11f2b;color:#fff;font-weight:700}
+[hidden]{display:none!important}
+#msg{color:#a5121d;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Admin</h1>
+<p id="msg" role="status"></p>
+<div id="login">
+  <input id="key" type="password" placeholder="Admin password">
+  <button class="go" id="enter">Log in</button>
+</div>
+<div id="panel" hidden>
+  <h2>DCs</h2>
+  <div id="dcs"></div>
+  <input id="newdc" placeholder="New DC name">
+  <button class="go" id="add">Add DC</button>
+  <h2>Riders</h2>
+  <div id="riders"></div>
+</div>
+</main>
+<script>
+// Same URL as in index.html. Empty = demo mode.
+const API_URL = "";
+const $ = id => document.getElementById(id);
+const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+const set = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+let key = "";
+
+function demo(d) {
+  let dcs = get("demoDCs", ["DC 1"]);
+  const users = get("demoUsers", {});
+  if (d.action === "admin_add" && !dcs.includes(d.dc)) dcs.push(d.dc);
+  if (d.action === "admin_rename") {
+    dcs = dcs.map(x => x === d.from ? d.dc : x);
+    Object.values(users).forEach(u => { if (u.dc === d.from) u.dc = d.dc; });
+  }
+  if (d.action === "admin_active") users[d.mobile].active = d.active;
+  set("demoDCs", dcs); set("demoUsers", users);
+  return {dcs, riders: Object.values(users)};
+}
+async function call(data) {
+  $("msg").textContent = "Please wait...";
+  let r;
+  try {
+    r = API_URL ? await (await fetch(API_URL, {method: "POST", body: JSON.stringify({...data, key})})).json() : demo(data);
+  } catch (e) { r = {error: "No connection. Please try again."}; }
+  $("msg").textContent = r.error || "";
+  if (!r.error) draw(r);
+}
+function button(box, text, run) {
+  const b = document.createElement("button");
+  b.textContent = text; b.onclick = run; $(box).append(b);
+}
+function draw(r) {
+  $("login").hidden = true; $("panel").hidden = false;
+  $("dcs").innerHTML = ""; $("riders").innerHTML = "";
+  r.dcs.forEach(dc => button("dcs", dc + " (tap to rename)", () => {
+    const input = $("newdc"), name = input.value.trim();
+    if (!name) return $("msg").textContent = "Type the new name below, then tap the DC to rename.";
+    input.value = "";
+    call({action: "admin_rename", from: dc, dc: name});
+  }));
+  r.riders.forEach(u => button("riders",
+    u.name + ", " + u.mobile + ", " + u.dc + (u.active ? ": Active (tap to stop)" : ": Inactive (tap to activate)"),
+    () => call({action: "admin_active", mobile: u.mobile, active: !u.active})));
+}
+$("enter").onclick = () => { key = $("key").value; call({action: "admin_list"}); };
+$("add").onclick = () => {
+  const name = $("newdc").value.trim();
+  if (!/^[A-Za-z][A-Za-z0-9 ._-]{1,39}$/.test(name)) return $("msg").textContent = "Enter a DC name in English.";
+  $("newdc").value = "";
+  call({action: "admin_add", dc: name});
+};
+</script>
+</body>
+</html>
