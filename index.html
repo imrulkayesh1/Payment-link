@@ -6,18 +6,21 @@
 <title>Rider Pay Link</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <style>
-:root{color-scheme:light dark;--bg:#eef1f4;--card:#fff;--ink:#14202b;--line:#b9c3cc;--go:#0b5c8e}
-@media(prefers-color-scheme:dark){:root{--bg:#10171e;--card:#1a242e;--ink:#eef3f7;--line:#3d4c59}}
+:root{color-scheme:light}
 *{box-sizing:border-box}
-body{margin:0 auto;max-width:440px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-h1{font-size:1.4rem;border-bottom:4px solid var(--go);padding-bottom:8px}
-input,select,button{width:100%;min-height:48px;margin-top:10px;padding:8px 12px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
-.go{background:var(--go);border-color:var(--go);color:#fff;font-weight:700}
+body{margin:0;background:#f2f2f2;color:#111;font:16px/1.5 system-ui,sans-serif}
+main{max-width:440px;margin:16px auto;padding:24px;background:#fff;border-radius:24px}
+.brand{font-size:1.8rem;font-weight:900;margin:0}
+h1{font-size:1rem;margin:0 0 12px}
+input,select,button{width:100%;min-height:48px;margin-top:10px;padding:8px 12px;font:inherit;border:1px solid #ccc;border-radius:12px;background:#fff;color:#111}
+.go{background:#d11f2b;border-color:#d11f2b;color:#fff;font-weight:700}
 [hidden]{display:none!important}
-#msg{font-weight:600;min-height:1.5em}
+#msg{font-weight:600;min-height:1.5em;color:#a5121d}
 </style>
 </head>
 <body>
+<main>
+<p class="brand">DELHIVERY</p>
 <h1>Rider Pay Link</h1>
 <p id="msg" role="status"></p>
 
@@ -50,10 +53,10 @@ input,select,button{width:100%;min-height:48px;margin-top:10px;padding:8px 12px;
   <button id="logout">Log out</button>
 </section>
 
+</main>
 <script>
 // Paste your Apps Script Web app URL here. Empty = demo mode.
 const API_URL = "";
-const DCS = Array.from({length: 14}, (_, i) => "DC " + (i + 1));
 const PAY = "https://payments.delhivery.com/pay/";
 
 const $ = id => document.getElementById(id);
@@ -64,14 +67,16 @@ let user = get("user", null), isNew = true;
 
 async function api(data) {
   if (!API_URL) {
+    if (data.action === "dcs") return {dcs: get("demoDCs", ["DC 1"])};
     const users = get("demoUsers", {}), u = users[data.mobile];
     if (data.action === "signup") {
       if (u) return {error: "This number already has an account."};
-      users[data.mobile] = data; set("demoUsers", users);
-      return {user: {mobile: data.mobile, name: data.name, dc: data.dc, token: "demo"}};
+      users[data.mobile] = {...data, active: false}; set("demoUsers", users);
+      return {pending: true};
     }
     if (data.action === "login")
-      return u && u.pin === data.pin ? {user: {mobile: u.mobile, name: u.name, dc: u.dc, token: "demo"}}
+      return u && u.pin === data.pin && !u.active ? {error: "Account not active yet. Contact your TL."}
+        : u && u.pin === data.pin ? {user: {mobile: u.mobile, name: u.name, dc: u.dc, token: "demo"}}
         : {error: "Wrong number or PIN."};
     return {ok: true};
   }
@@ -90,7 +95,7 @@ function show() {
   if (user) $("who").textContent = user.name + ", " + user.dc;
 }
 $("dc").add(new Option("Choose DC", ""));
-DCS.forEach(d => $("dc").add(new Option(d)));
+api({action: "dcs"}).then(r => r.error ? say(r.error) : r.dcs.forEach(d => $("dc").add(new Option(d))));
 $("toggle").onclick = () => { isNew = !isNew; say(""); show(); };
 
 $("submit").onclick = async () => {
@@ -103,6 +108,7 @@ $("submit").onclick = async () => {
   const r = await api(d);
   $("submit").disabled = false;
   if (r.error) return say(r.error);
+  if (r.pending) { isNew = false; show(); return say("Account created. Ask your TL to activate it, then log in."); }
   user = r.user; set("user", user); $("pin").value = ""; say(""); show();
 };
 $("logout").onclick = () => {
