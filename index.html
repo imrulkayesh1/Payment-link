@@ -8,51 +8,62 @@
 <style>
 :root{color-scheme:light}
 *{box-sizing:border-box}
-body{margin:0;background:#f2f2f2;color:#111;font:16px/1.5 system-ui,sans-serif}
-main{max-width:440px;margin:16px auto;padding:24px;background:#fff;border-radius:24px}
-.brand{font-size:1.8rem;font-weight:900;margin:0}
-h1{font-size:1rem;margin:0 0 12px}
-input,select,button{width:100%;min-height:48px;margin-top:10px;padding:8px 12px;font:inherit;border:1px solid #ccc;border-radius:12px;background:#fff;color:#111}
-.go{background:#d11f2b;border-color:#d11f2b;color:#fff;font-weight:700}
+body{margin:0;background:#f2f3f5;color:#16181d;font:16px/1.45 system-ui,sans-serif}
+main{max-width:420px;margin:auto;padding:20px 16px 32px;min-height:100vh;background:#fff}
+header{border-bottom:3px solid #d11f2b;padding-bottom:10px}
+.brand{font-size:1.6rem;font-weight:900;margin:0}
+h1{font-size:.85rem;font-weight:500;color:#666;margin:0}
+input,select,button{width:100%;min-height:48px;margin-top:10px;padding:8px 12px;font:inherit;border:1px solid #d5d8dd;border-radius:10px;background:#fff;color:inherit}
+button{font-weight:600}
+button:disabled{opacity:.5}
+.go{background:#d11f2b;border-color:#d11f2b;color:#fff}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+.link{border:0;color:#666;text-decoration:underline}
+#reader{max-width:320px;margin:auto}
+#reader video{height:150px!important;object-fit:cover;border-radius:10px}
+#done{margin-top:16px;padding:12px;border-radius:10px;background:#f2f8f3}
+#done p{margin:0;font-weight:600}
 [hidden]{display:none!important}
-#msg{font-weight:600;min-height:1.5em;color:#a5121d}
+#msg{min-height:1.4em;margin:10px 0 0;font-weight:600;color:#a5121d}
 </style>
 </head>
 <body>
 <main>
-<p class="brand">DELHIVERY</p>
-<h1>Rider Pay Link</h1>
+<header><p class="brand">DELHIVERY</p><h1>Rider Payments</h1></header>
 <p id="msg" role="status"></p>
 
 <section id="auth" hidden>
   <input id="mobile" type="tel" maxlength="10" placeholder="Mobile number">
   <div id="signup">
-    <input id="name" placeholder="Your name">
+    <input id="name" placeholder="Full name">
     <select id="dc"></select>
   </div>
   <input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN">
   <button class="go" id="submit"></button>
-  <button id="toggle"></button>
+  <button class="link" id="toggle"></button>
 </section>
 
 <section id="app" hidden>
   <p id="who"></p>
   <input id="awb" placeholder="AWB number" autocomplete="off">
-  <button id="scan">Scan AWB</button>
+  <button id="scan">Scan barcode</button>
   <div id="reader"></div>
   <input id="phone" type="tel" maxlength="10" placeholder="Customer mobile number">
-  <button class="go" data-send="WhatsApp">Send link on WhatsApp</button>
-  <button class="go" data-send="SMS">Send link by SMS</button>
-  <button id="open">Open on my phone</button>
-  <button id="check">Check payment status</button>
-  <div id="done" hidden>
-    <p>Payment done? Click to thank the customer.</p>
-    <button class="go" data-thank="WhatsApp">Payment done: WhatsApp</button>
-    <button class="go" data-thank="SMS">Payment done: SMS</button>
+  <div class="row">
+    <button class="go" data-send="WhatsApp">WhatsApp</button>
+    <button class="go" data-send="SMS">SMS</button>
   </div>
-  <button id="logout">Log out</button>
+  <button id="open">Open payment page</button>
+  <div id="done" hidden>
+    <p>Payment received? Send a thank-you.</p>
+    <div class="row">
+      <button data-thank="WhatsApp">WhatsApp</button>
+      <button data-thank="SMS">SMS</button>
+    </div>
+  </div>
+  <button class="link" id="logout">Log out</button>
 </section>
-
 </main>
 <script>
 // Paste your Apps Script Web app URL here. Empty = demo mode.
@@ -80,10 +91,14 @@ async function api(data) {
         : {error: "Wrong number or PIN."};
     return {ok: true};
   }
-  try {
-    const r = await fetch(API_URL, {method: "POST", body: JSON.stringify(data)});
-    return await r.json();
-  } catch (e) { return {error: "No connection. Please try again."}; }
+  for (let n = 0; n < 4; n++) {
+    try {
+      const r = await (await fetch(API_URL, {method: "POST", body: JSON.stringify(data)})).json();
+      if (!r.retry) return r;
+    } catch (e) {}
+    await new Promise(ok => setTimeout(ok, 1000 * (n + 1) + Math.random() * 2000));
+  }
+  return {error: "Network is busy. Please try again.", retry: true};
 }
 
 function show() {
@@ -121,10 +136,23 @@ function valid() {
   if (/^[A-Za-z0-9]{8,30}$/.test(awb())) return true;
   say("Enter or scan a valid AWB.");
 }
-async function record(event) {
-  const r = await api({action: "record", mobile: user.mobile, token: user.token, awb: awb(), event});
-  if (r.error) say("Not saved to sheet: " + r.error);
+let sending = false;
+async function flush() {
+  if (sending || !user) return;
+  sending = true;
+  let q;
+  while ((q = get("queue", [])).length && user) {
+    const r = await api({awb: q[0].awb, event: q[0].event, action: "record", mobile: user.mobile, token: user.token});
+    if (r.error) { say("Record saved on phone, will retry. " + r.error); break; }
+    set("queue", get("queue", []).slice(1));
+  }
+  sending = false;
 }
+function record(event) {
+  set("queue", [...get("queue", []), {awb: awb(), event, owner: user.mobile}]);
+  flush();
+}
+setInterval(flush, 30000);
 function message(kind, text) {
   const p = $("phone").value.trim();
   location.href = kind === "WhatsApp"
@@ -137,21 +165,20 @@ const draft = () => set("draft", {awb: awb(), phone: $("phone").value});
 document.querySelectorAll("[data-send]").forEach(b => b.onclick = async () => {
   if (!valid() || !hasPhone()) return;
   draft();
-  await record(b.dataset.send);
+  record(b.dataset.send);
   message(b.dataset.send, "Hello! Thank you for shopping with us. Please pay for your shipment " + awb() + " here: " + PAY + awb());
 });
-$("open").onclick = () => { if (valid()) { draft(); window.open(PAY + awb(), "_blank"); record("Opened on rider phone"); } };
-$("check").onclick = () => { if (valid()) { draft(); window.open(PAY + awb(), "_blank"); $("done").hidden = false; record("Status checked"); } };
+$("open").onclick = () => { if (valid()) { draft(); window.open(PAY + awb(), "_blank"); $("done").hidden = false; record("Payment page opened"); } };
 document.querySelectorAll("[data-thank]").forEach(b => b.onclick = async () => {
   if (!valid() || !hasPhone()) return;
-  await record("Rider confirmed paid");
+  record("Rider confirmed paid");
   message(b.dataset.thank, "Thank you! Your payment for shipment " + awb() + " is received. Have a nice day.");
 });
 $("awb").oninput = () => { $("done").hidden = true; $("phone").value = ""; say(""); };
 
 let scanner = null;
 async function stop() {
-  const s = scanner; scanner = null; $("scan").textContent = "Scan AWB";
+  const s = scanner; scanner = null; $("scan").textContent = "Scan barcode";
   if (s) { try { await s.stop(); s.clear(); } catch (e) {} }
 }
 $("scan").onclick = async () => {
@@ -159,7 +186,7 @@ $("scan").onclick = async () => {
   try {
     scanner = new Html5Qrcode("reader");
     $("scan").textContent = "Stop scanning";
-    await scanner.start({facingMode: "environment"}, {fps: 10, qrbox: {width: 260, height: 120}},
+    await scanner.start({facingMode: "environment"}, {fps: 10},
       code => { $("awb").value = code.trim(); $("awb").oninput(); stop(); });
   } catch (e) { stop(); say("Camera not available. Allow permission or type the AWB."); }
 };
@@ -167,6 +194,7 @@ $("scan").onclick = async () => {
 const d = get("draft", null);
 if (d) { $("awb").value = d.awb; $("phone").value = d.phone; }
 show();
+flush();
 </script>
 </body>
 </html>
