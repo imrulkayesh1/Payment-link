@@ -34,7 +34,7 @@ input,button{width:100%;min-height:44px;margin-top:8px;padding:8px 12px;font:inh
 </main>
 <script>
 // Same URL as in index.html. Empty = demo mode.
-const API_URL = "";
+const API_URL = "https://script.google.com/macros/s/AKfycbw_G3rbZ0fO0YbjvWw6Klvc94A4zQrzJkpLI_m6XPre2aJ9C_hsWcj4zztO2iqIlxQ3/exec";
 const $ = id => document.getElementById(id);
 const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const set = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
