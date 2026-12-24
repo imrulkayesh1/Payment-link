@@ -1,11 +1,16 @@
 // Google Sheet > Extensions > Apps Script. Paste, then Deploy > Web app
 // (Execute as: Me, Who has access: Anyone). Put that URL in API_URL.
+function json(o) { return ContentService.createTextOutput(JSON.stringify(o)); }
 function doPost(e) {
+  const d = JSON.parse(e.postData.contents), cache = CacheService.getScriptCache();
+  if (d.action === 'dcs') {
+    let list = cache.get('dcs');
+    if (!list) { list = JSON.stringify(dcList()); cache.put('dcs', list, 60); }
+    return json({dcs: JSON.parse(list)});
+  }
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    return ContentService.createTextOutput(JSON.stringify(handle(JSON.parse(e.postData.contents))));
-  } finally { lock.releaseLock(); }
+  if (!lock.tryLock(15000)) return json({retry: true});
+  try { return json(handle(d)); } finally { lock.releaseLock(); }
 }
 function tab(name, head) {
   const ss = SpreadsheetApp.getActive();
@@ -51,7 +56,6 @@ function admin(d) {
 }
 const HEAD = ['Mobile', 'Name', 'DC', 'Salt', 'PIN hash', 'Token', 'Wrong tries', 'Active'];
 function handle(d) {
-  if (d.action === 'dcs') return {dcs: dcList()};
   if (String(d.action).startsWith('admin_')) return admin(d);
   if (!/^\d{10}$/.test(d.mobile)) return {error: 'Invalid mobile number.'};
   const users = tab('Riders', HEAD);
